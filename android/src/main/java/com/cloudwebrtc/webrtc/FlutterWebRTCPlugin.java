@@ -69,6 +69,19 @@ public class FlutterWebRTCPlugin implements FlutterPlugin, ActivityAware, EventC
         return methodCallHandler.getRemoteTrack(trackId);
     }
 
+    /**
+     * 设置 MediaProjection Intent
+     * 用于 Android 15+ 场景：应用启动前台服务并获取权限后，调用此方法设置 Intent
+     * 这样后续调用 getDisplayMedia 时就不会再次弹窗请求权限
+     * 
+     * @param mediaProjectionData MediaProjection 权限的 Intent
+     */
+    public static void setMediaProjectionData(android.content.Intent mediaProjectionData) {
+        if (sharedSingleton != null && sharedSingleton.methodCallHandler != null) {
+            sharedSingleton.methodCallHandler.setMediaProjectionData(mediaProjectionData);
+        }
+    }
+
     @Override
     public void onAttachedToEngine(@NonNull FlutterPluginBinding binding) {
         startListening(binding.getApplicationContext(), binding.getBinaryMessenger(),

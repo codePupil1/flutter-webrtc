@@ -1583,6 +1583,19 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     getUserMediaImpl.getDisplayMedia(constraints, result, mediaStream);
   }
 
+  /**
+   * 设置 MediaProjection Intent
+   * 用于 Android 15+ 场景：应用启动前台服务并获取权限后，调用此方法设置 Intent
+   * 这样后续调用 getDisplayMedia 时就不会再次弹窗请求权限
+   * 
+   * @param mediaProjectionData MediaProjection 权限的 Intent
+   */
+  public void setMediaProjectionData(android.content.Intent mediaProjectionData) {
+    if (getUserMediaImpl != null) {
+      getUserMediaImpl.setMediaProjectionData(mediaProjectionData);
+    }
+  }
+
   public void getSources(Result result) {
     ConstraintsArray array = new ConstraintsArray();
     String[] names = new String[Camera.getNumberOfCameras()];

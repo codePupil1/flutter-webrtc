@@ -163,6 +163,17 @@ public class GetUserMediaImpl {
                 });
     }
 
+    /**
+     * 设置 MediaProjection Intent，用于 Android 15+ 前台服务场景
+     * 应用在启动前台服务并获取权限后，调用此方法设置 Intent
+     * 这样后续调用 getDisplayMedia 时就不会再次弹窗请求权限
+     * 
+     * @param mediaProjectionData MediaProjection 权限的 Intent
+     */
+    public void setMediaProjectionData(Intent mediaProjectionData) {
+        this.mediaProjectionData = mediaProjectionData;
+    }
+
     public static class ScreenRequestPermissionsFragment extends Fragment {
 
         private ResultReceiver resultReceiver = null;
@@ -495,15 +506,15 @@ public class GetUserMediaImpl {
                                 resultError("screenRequestPermissions", "User didn't give permission to capture the screen.", result);
                                 return;
                             }
-                            getDisplayMedia(result, mediaStream, mediaProjectionData);
+                            getDisplayMedia(result, mediaStream, mediaProjectionData, constraints);
                         }
                     });
         } else {
-            getDisplayMedia(result, mediaStream, mediaProjectionData);
+            getDisplayMedia(result, mediaStream, mediaProjectionData, constraints);
         }
     }
 
-    private void getDisplayMedia(final Result result, final MediaStream mediaStream, final Intent mediaProjectionData) {
+    private void getDisplayMedia(final Result result, final MediaStream mediaStream, final Intent mediaProjectionData, final ConstraintsMap constraints) {
         /* Create ScreenCapture */
         VideoTrack displayTrack = null;
         VideoCapturer videoCapturer = null;
@@ -533,22 +544,60 @@ public class GetUserMediaImpl {
         videoCapturer.initialize(
                 surfaceTextureHelper, applicationContext, videoSource.getCapturerObserver());
 
+        // Parse video constraints
+        ConstraintsMap videoConstraintsMap = null;
+        ConstraintsMap videoConstraintsMandatory = null;
+        if (constraints != null && constraints.hasKey("video") 
+                && constraints.getType("video") == ObjectType.Map) {
+            videoConstraintsMap = constraints.getMap("video");
+            if (videoConstraintsMap.hasKey("mandatory") 
+                    && videoConstraintsMap.getType("mandatory") == ObjectType.Map) {
+                videoConstraintsMandatory = videoConstraintsMap.getMap("mandatory");
+            }
+        }
+
+        // Parse resolution from constraints
+        Integer videoWidth = getConstrainInt(videoConstraintsMap, "width");
+        Integer targetWidth = videoWidth != null
+                ? videoWidth
+                : videoConstraintsMandatory != null && videoConstraintsMandatory.hasKey("minWidth")
+                ? videoConstraintsMandatory.getInt("minWidth")
+                : null;
+
+        Integer videoHeight = getConstrainInt(videoConstraintsMap, "height");
+        Integer targetHeight = videoHeight != null
+                ? videoHeight
+                : videoConstraintsMandatory != null && videoConstraintsMandatory.hasKey("minHeight")
+                ? videoConstraintsMandatory.getInt("minHeight")
+                : null;
+
+        // If resolution not specified in constraints, use device native resolution
         WindowManager wm =
                 (WindowManager) applicationContext.getSystemService(Context.WINDOW_SERVICE);
-
         Display display = wm.getDefaultDisplay();
         Point size = new Point();
         display.getRealSize(size);
 
+        int finalWidth = targetWidth != null ? targetWidth : size.x;
+        int finalHeight = targetHeight != null ? targetHeight : size.y;
+
+        // Parse frame rate from constraints
+        Integer videoFrameRate = getConstrainInt(videoConstraintsMap, "frameRate");
+        int targetFps = videoFrameRate != null
+                ? videoFrameRate
+                : videoConstraintsMandatory != null && videoConstraintsMandatory.hasKey("minFrameRate")
+                ? videoConstraintsMandatory.getInt("minFrameRate")
+                : DEFAULT_FPS;
+
         VideoCapturerInfoEx info = new VideoCapturerInfoEx();
-        info.width = size.x;
-        info.height = size.y;
-        info.fps = DEFAULT_FPS;
+        info.width = finalWidth;
+        info.height = finalHeight;
+        info.fps = targetFps;
         info.isScreenCapture = true;
         info.capturer = videoCapturer;
 
         videoCapturer.startCapture(info.width, info.height, info.fps);
-        Log.d(TAG, "OrientationAwareScreenCapturer.startCapture: " + info.width + "x" + info.height + "@" + info.fps);
+        Log.d(TAG, "OrientationAwareScreenCapturer.startCapture: " + info.width + "x" + info.height + "@" + info.fps + " (from constraints: " + (constraints != null) + ")");
 
         String trackId = stateProvider.getNextTrackUUID();
         mVideoCapturers.put(trackId, info);
